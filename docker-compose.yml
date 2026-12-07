@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: traceback-postgres
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-traceback}
+      POSTGRES_USER: ${POSTGRES_USER:-traceback}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
+    ports:
+      - "${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - traceback_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-traceback} -d ${POSTGRES_DB:-traceback}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  traceback_pgdata:
