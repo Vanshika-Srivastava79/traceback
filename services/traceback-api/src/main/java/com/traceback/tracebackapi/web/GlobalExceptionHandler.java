@@ -1,5 +1,6 @@
 package com.traceback.tracebackapi.web;
 
+import com.traceback.tracebackapi.analysis.AiServiceClient.AiServiceException;
 import com.traceback.tracebackapi.incident.IncidentService.IncidentNotFoundException;
 import java.io.FilterInputStream;
 import java.io.IOException;
@@ -93,6 +94,14 @@ public class GlobalExceptionHandler extends RequestBodyAdviceAdapter {
   public ResponseEntity<ApiErrorResponse> handleIncidentNotFound(IncidentNotFoundException ex) {
     return ResponseEntity.status(HttpStatus.NOT_FOUND)
         .body(ApiErrorResponse.of(404, "Not Found", ex.getMessage(), List.of()));
+  }
+
+  @ExceptionHandler(AiServiceException.class)
+  public ResponseEntity<ApiErrorResponse> handleAiServiceError(AiServiceException ex) {
+    HttpStatus status = HttpStatus.resolve(ex.getStatusCode());
+    String reason = status != null ? status.getReasonPhrase() : "Bad Gateway";
+    return ResponseEntity.status(ex.getStatusCode())
+        .body(ApiErrorResponse.of(ex.getStatusCode(), reason, ex.getMessage(), List.of()));
   }
 
   @ExceptionHandler(MaxUploadSizeExceededException.class)

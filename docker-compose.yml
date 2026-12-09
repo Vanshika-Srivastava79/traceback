@@ -16,5 +16,74 @@ services:
       timeout: 5s
       retries: 5
 
+  traceback-api:
+    build:
+      context: ./services/traceback-api
+    container_name: traceback-api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-traceback}
+      DB_USERNAME: ${POSTGRES_USER:-traceback}
+      DB_PASSWORD: ${POSTGRES_PASSWORD:-local_dev_password}
+      DASHBOARD_ADMIN_USER: ${DASHBOARD_ADMIN_USER:-admin}
+      DASHBOARD_ADMIN_PASSWORD: ${DASHBOARD_ADMIN_PASSWORD:-local_dev_dashboard_password}
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local_dev_internal_token}
+      AI_SERVICE_URL: http://ai-service:8000
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-local_dev_ai_service_token}
+      AI_SERVICE_CONNECT_TIMEOUT_MS: ${AI_SERVICE_CONNECT_TIMEOUT_MS:-5000}
+      AI_SERVICE_READ_TIMEOUT_MS: ${AI_SERVICE_READ_TIMEOUT_MS:-25000}
+    ports:
+      - "${API_PORT:-8080}:8080"
+
+  ai-service:
+    build:
+      context: ./services/ai-service
+    container_name: traceback-ai-service
+    depends_on:
+      traceback-api:
+        condition: service_started
+    environment:
+      TRACEBACK_API_URL: http://traceback-api:8080
+      INTERNAL_API_TOKEN: ${INTERNAL_API_TOKEN:-local_dev_internal_token}
+      AI_SERVICE_TOKEN: ${AI_SERVICE_TOKEN:-local_dev_ai_service_token}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+      REQUEST_TIMEOUT_SECONDS: ${REQUEST_TIMEOUT_SECONDS:-20}
+    ports:
+      - "${AI_SERVICE_PORT:-8000}:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  demo-shop:
+    build:
+      context: ./services/demo-shop
+    container_name: traceback-demo-shop
+    depends_on:
+      traceback-api:
+        condition: service_started
+    environment:
+      DEMO_SHOP_PORT: 8081
+      TRACEBACK_INGEST_URL: http://traceback-api:8080/api/v1/logs
+      TRACEBACK_API_KEY: ${TRACEBACK_API_KEY:-}
+      DEMO_SHOP_SERVICE_NAME: ${DEMO_SHOP_SERVICE_NAME:-demo-shop}
+      DEMO_SHOP_VERSION: ${DEMO_SHOP_VERSION:-1.0.0}
+    ports:
+      - "${DEMO_SHOP_PORT:-8081}:8081"
+
+  dashboard:
+    build:
+      context: ./web/dashboard
+    container_name: traceback-dashboard
+    depends_on:
+      traceback-api:
+        condition: service_started
+    ports:
+      - "${DASHBOARD_PORT:-3000}:80"
+
 volumes:
   traceback_pgdata:

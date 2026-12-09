@@ -1,108 +1,116 @@
 # TraceBack
 
-TraceBack reads application logs, detects problems, and explains the likely cause in plain words.
+[![Java](https://img.shields.io/badge/Java-23-007396?logo=openjdk&logoColor=white)](services/traceback-api)
+[![Spring Boot](https://img.shields.io/badge/Spring%20Boot-4.2.0-6DB33F?logo=springboot&logoColor=white)](services/traceback-api)
+[![FastAPI](https://img.shields.io/badge/FastAPI-Python-009688?logo=fastapi&logoColor=white)](services/ai-service)
+[![React](https://img.shields.io/badge/React-TypeScript-61DAFB?logo=react&logoColor=black)](web/dashboard)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](docker-compose.yml)
 
-## Architecture
+TraceBack is a log observability and incident investigation platform that detects service anomalies deterministically and uses AI on demand to explain likely root causes.
 
-TraceBack uses a modular architecture across four components:
+## Overview
 
-- `services/traceback-api`: Ingests logs, validates requests, authenticates API keys, and stores events in PostgreSQL.
-- `services/demo-shop`: Sample application that generates logs (planned).
-- `services/ai-service`: Python FastAPI service for incident investigation and explanation (planned).
-- `web/dashboard`: React, TypeScript, and Vite dashboard (planned).
+Modern services emit high volumes of logs, making it slow to separate real incidents from normal traffic noise and trace why an outage started. TraceBack ingests structured application logs, normalizes recurring message patterns, aggregates per-minute metrics, and opens incidents using statistical baselines rather than LLM guesses. When an engineer clicks to investigate an incident, a separate FastAPI service sends redacted evidence to Gemini and stores the structured diagnosis.
 
-The AI service never reads PostgreSQL directly. It reads data only through the Java internal API.
+## Key Features
 
-## Technology stack
+- **Authenticated Batch Ingestion:** Accepts validated JSON log batches at `POST /api/v1/logs` with `X-API-Key` SHA-256 verification and per-key rate limiting.
+- **Deterministic Log Fingerprinting:** Normalizes dynamic values (UUIDs, timestamps, IPv4s, hex IDs, numbers) into service-scoped SHA-256 `template_hash` values while preserving raw messages.
+- **Per-Minute Metrics & Anomaly Detection:** Aggregates traffic, error rates, and p50/p95 latencies into `metrics_minute` and evaluates `ERROR_RATE` and `LATENCY_P95` against rolling baselines.
+- **Automated Incident Lifecycle:** Opens incidents after 3 consecutive breaching minutes, freezes baseline statistics, auto-closes after 5 consecutive healthy minutes, and tracks checkpoints for restart catch-up.
+- **On-Demand AI Investigation:** Calls Gemini once per incident only on manual user trigger, validates structured JSON output with evidence citations, and caches results in PostgreSQL.
+- **Demo Shop Traffic & Failure Simulator:** Spring Boot sample storefront with controllable failure scenarios (`PAYMENT_GATEWAY_TIMEOUT`, `PAYMENT_HTTP_500`, `ELEVATED_PAYMENT_FAILURE_RATE`, `SLOW_CHECKOUT`, `REFUND_FAILURE`).
+- **Developer Dashboard:** React + TypeScript interface behind Nginx with HTTP Basic sign-in, incident overview, server-side filtering/pagination, and manual AI investigation controls.
 
-- **Backend:** Java 23, Spring Boot 4.2.0, Maven
-- **Database:** PostgreSQL 16, Flyway migrations, Spring Data JPA
-- **AI Service (planned):** Python 3.11+, FastAPI
-- **Dashboard (planned):** React, TypeScript, Vite
-- **Local Runtime:** Docker Compose
+## System Architecture
 
-## Implementation status
-
-**Implemented:**
-- PostgreSQL 16 Docker Compose setup and Flyway schema (`api_keys`, `log_events`, `metrics_minute`, `incidents`, `detection_checkpoints`).
-- `POST /api/v1/logs` batch log ingestion with Bean Validation and UTC timestamp window checks.
-- `X-API-Key` SHA-256 authentication and per-key rate limiting (60 requests per minute).
-- Deterministic log fingerprinting (`template_hash` scoped by service).
-- Scheduled per-minute metrics aggregation (`metrics_minute`) and deterministic anomaly detection (`ERROR_RATE`, `LATENCY_P95`) with missed-minute catch-up.
-- Read-only Incident API (`GET /api/v1/incidents` and `GET /api/v1/incidents/{id}`) with HTTP Basic authentication.
-- Generic JSON error responses (`400`, `401`, `404`, `413`, `429`, `500`) without stack traces.
-- Unit and integration tests against PostgreSQL.
-
-**Planned:**
-- Log redaction and `log_templates` storage.
-- Incident feedback, evidence packets, and internal API for AI investigation.
-- `demo-shop` log generator, `ai-service`, and `web/dashboard`.
-
-## Prerequisites
-
-- Java 23
-- Docker Desktop with Docker Compose
-
-## Local setup
-
-1. Copy `.env.example` to `.env` in the repository root.
-2. Replace the placeholder values in `.env` with your local values. Never commit `.env`.
-3. Start PostgreSQL:
-
-```cmd
-docker compose up -d postgres
+```mermaid
+flowchart LR
+    DS["Demo Shop (:8081)"] -->|"POST /api/v1/logs (X-API-Key)"| API["TraceBack API (:8080)"]
+    API <-->|"Flyway + JPA"| DB[("PostgreSQL 16 (:5433)")]
+    API -->|"POST /investigate (X-AI-Service-Token)"| AI["AI Service (:8000)"]
+    AI -->|"GET /internal/v1/.../evidence (X-Internal-Token)"| API
+    AI -->|"Single-shot diagnosis"| LLM["Gemini API"]
+    UI["React Dashboard + Nginx (:3000)"] -->|"/api/* (HTTP Basic)"| API
 ```
 
-4. Wait until the container reports `(healthy)`:
+Demo Shop ships batched logs to TraceBack API, which persists events, aggregates minute metrics, and runs deterministic detection against PostgreSQL. The React Dashboard reads incidents through Nginx, and manual investigation requests flow from TraceBack API to the Python AI service, which fetches redacted evidence back from the internal Java API before querying Gemini.
 
-```cmd
-docker compose ps
+## Tech Stack
+
+| Layer | Technologies |
+| --- | --- |
+| **Frontend** | React 19, TypeScript, Vite, Lucide Icons, Nginx |
+| **Backend** | Java 23, Spring Boot 4.2.0, Maven, Spring WebMVC, Spring Data JPA, Jakarta Validation |
+| **AI** | Python 3.12, FastAPI, Uvicorn, httpx, Pydantic, Gemini REST API |
+| **Database** | PostgreSQL 16, Flyway Migrations |
+| **DevOps & Testing** | Docker, Docker Compose, JUnit 5, MockMvc, pytest, Vitest |
+
+## Project Structure
+
+```text
+TRACEBACK/
+├── docs/design.md              # Architecture and API specifications
+├── services/
+│   ├── traceback-api/          # Java ingestion, metrics, detection, incident & internal APIs
+│   ├── ai-service/             # Python FastAPI service for single-shot Gemini investigation
+│   └── demo-shop/              # Java shopping service with failure scenarios & log shipper
+├── web/dashboard/              # React + TypeScript UI and Nginx reverse-proxy container
+├── docker-compose.yml          # Local multi-container runtime definition
+└── .env.example                # Environment variable template (never commit .env)
 ```
 
-5. Start `traceback-api`:
+## Getting Started
 
-```cmd
-cd services\traceback-api
-.\mvnw.cmd spring-boot:run
+**Prerequisites:** Docker Desktop (with Docker Compose) and, for local non-container test runs, Java 23, Python 3.12+, and Node.js.
+
+1. Copy `.env.example` to `.env` and set local credentials (`DASHBOARD_ADMIN_USER`, `DASHBOARD_ADMIN_PASSWORD`, `INTERNAL_API_TOKEN`, `AI_SERVICE_TOKEN`, `TRACEBACK_API_KEY`).
+2. Add your Gemini key from Google AI Studio to `GEMINI_API_KEY=` in `.env` (leave blank if only testing ingestion and detection).
+3. Build and start all services:
+
+```powershell
+docker compose up -d --build
 ```
 
-## Send a sample log batch
+4. Provision a SHA-256 hash of `TRACEBACK_API_KEY` in `api_keys` so Demo Shop batches are accepted, then open:
+   - **Dashboard:** `http://localhost:3000`
+   - **TraceBack API Health:** `http://localhost:8080/actuator/health`
+   - **AI Service Health:** `http://localhost:8000/health`
+   - **Demo Shop Health:** `http://localhost:8081/health`
+5. Stop containers safely without deleting PostgreSQL data: `docker compose down`.
 
-> **Note:** Insert a SHA-256 hashed API key into `api_keys` before sending requests. Never log or commit raw keys.
+## How It Works
 
-Send an authenticated batch to `POST /api/v1/logs`:
+1. **Ingestion & Fingerprinting:** TraceBack API validates batches, checks `X-API-Key`, and assigns a deterministic SHA-256 `template_hash` per `(service, normalized_message)`.
+2. **Aggregation:** Every 60 seconds, completed minutes are aggregated into `metrics_minute` (total, failed, 4xx, 5xx, p50, p95).
+3. **Deterministic Detection:** `AnomalyDetector` compares 3 consecutive completed minutes against a rolling baseline (`baselineWindowMinutes=60`, `minHistoryMinutes=30`, `minEventsPerMinute=20`). Detection never uses an LLM.
+4. **AI Investigation (Advisory Only):** When a user clicks **Run AI Investigation**, Java calls the Python service outside any DB transaction. Python fetches a bounded, redacted evidence packet from `/internal/v1/incidents/{id}/evidence`, sends one prompt to Gemini, validates the JSON schema and citations, and Java caches the result in `analyses`.
 
-```cmd
-curl -X POST http://localhost:8080/api/v1/logs ^
-  -H "Content-Type: application/json" ^
-  -H "X-API-Key: <your-api-key>" ^
-  -d "{\"logs\":[{\"timestamp\":\"2026-12-09T09:00:00Z\",\"service\":\"demo-shop\",\"level\":\"ERROR\",\"message\":\"Timeout calling gateway\",\"httpStatus\":504,\"durationMs\":5000}]}"
+## Testing
+
+```powershell
+# Java backend unit + PostgreSQL integration tests (requires running postgres container)
+cd services\traceback-api; .\mvnw.cmd clean test
+
+# Demo Shop tests
+cd services\demo-shop; .\mvnw.cmd clean test
+
+# Python AI service tests (mocked HTTP / Gemini calls)
+cd services\ai-service; python -m pytest -v
+
+# Frontend tests and production build
+cd web\dashboard; npm test; npm run build
 ```
 
-The API returns HTTP `202` with `{"accepted":1}`.
+## Security
 
-## Query incidents (Dashboard API)
+- Plaintext API keys are never stored or logged; `api_keys` stores only lowercase SHA-256 hex digests.
+- Internal endpoints (`/internal/v1/**`) and AI endpoints use `X-Internal-Token` and `X-AI-Service-Token` validated with constant-time `MessageDigest.isEqual` / `hmac.compare_digest`.
+- Dashboard routes use HTTP Basic auth over Nginx reverse proxy; credentials stay in React memory only and internal tokens never reach the browser.
+- Log messages are redacted for bearer tokens, basic auth, URL credentials, and provider API keys before reaching Gemini, and LLM output is treated as untrusted data validated against a strict Pydantic schema.
+- All runtime containers run as non-root users, and `.env` is excluded from Git.
 
-> **Warning:** HTTP Basic authentication sends credentials on each request. Always use HTTPS in remote deployments.
+## Current Status / Future Scope
 
-Log ingestion uses `X-API-Key`. The Dashboard Incident API uses HTTP Basic authentication configured via `DASHBOARD_ADMIN_USER` and `DASHBOARD_ADMIN_PASSWORD` in `.env`.
-
-Endpoints:
-- `GET /api/v1/incidents`: Lists incidents sorted by `openedAt` descending. Optional filters: `service`, `status` (`OPEN`, `CLOSED`), `severity` (`WARNING`, `CRITICAL`). Pagination: `page` (default `0`), `size` (default `20`, max `100`).
-- `GET /api/v1/incidents/{id}`: Returns one incident by UUID, including `observedValue` from its opening minute.
-
-Example requests:
-
-```cmd
-curl -u <admin-user>:<admin-password> "http://localhost:8080/api/v1/incidents?status=open&page=0&size=20"
-curl -u <admin-user>:<admin-password> "http://localhost:8080/api/v1/incidents/<incident-uuid>"
-```
-
-## Run tests
-
-Ensure the PostgreSQL container is running, then run the Maven test suite:
-
-```cmd
-cd services\traceback-api
-.\mvnw.cmd clean test
-```
+- **Working & Tested:** Full Docker Compose stack, Demo Shop log shipping, PostgreSQL migrations (V1–V5), automated test suites across all 4 services, and local incident opening/dashboard display verified using a temporary `minHistoryMinutes=3` test override (subsequently restored to `30`).
+- **Pending Verification & Future Work:** Live Gemini investigation end-to-end verification once `GEMINI_API_KEY` is supplied, full 30-minute default baseline run, public log-explorer endpoint, and incident feedback persistence.

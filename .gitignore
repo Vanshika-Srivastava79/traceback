@@ -16,6 +16,7 @@ node_modules/
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # Editors and operating system
 .idea/

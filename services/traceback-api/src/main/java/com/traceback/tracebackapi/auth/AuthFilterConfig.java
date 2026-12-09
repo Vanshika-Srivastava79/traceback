@@ -33,4 +33,14 @@ public class AuthFilterConfig {
     registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 11);
     return registration;
   }
+
+  @Bean
+  public FilterRegistrationBean<InternalTokenAuthFilter> internalTokenAuthFilterRegistration(
+      @Value("${traceback.internal.api-token:}") String internalApiToken) {
+    FilterRegistrationBean<InternalTokenAuthFilter> registration = new FilterRegistrationBean<>();
+    registration.setFilter(new InternalTokenAuthFilter(internalApiToken));
+    registration.addUrlPatterns("/internal/v1/*");
+    registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 12);
+    return registration;
+  }
 }
