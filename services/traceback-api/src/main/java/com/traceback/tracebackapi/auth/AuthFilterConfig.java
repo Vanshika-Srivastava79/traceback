@@ -22,4 +22,15 @@ public class AuthFilterConfig {
     registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 10);
     return registration;
   }
+
+  @Bean
+  public FilterRegistrationBean<DashboardBasicAuthFilter> dashboardBasicAuthFilterRegistration(
+      @Value("${traceback.dashboard.admin-user:}") String adminUser,
+      @Value("${traceback.dashboard.admin-password:}") String adminPassword) {
+    FilterRegistrationBean<DashboardBasicAuthFilter> registration = new FilterRegistrationBean<>();
+    registration.setFilter(new DashboardBasicAuthFilter(adminUser, adminPassword));
+    registration.addUrlPatterns("/api/v1/incidents", "/api/v1/incidents/*");
+    registration.setOrder(Ordered.HIGHEST_PRECEDENCE + 11);
+    return registration;
+  }
 }
