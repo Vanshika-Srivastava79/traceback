@@ -2,6 +2,7 @@ package com.traceback.tracebackapi.ingest;
 
 import com.traceback.tracebackapi.ingest.dto.LogBatchRequest;
 import com.traceback.tracebackapi.ingest.dto.LogEntryRequest;
+import com.traceback.tracebackapi.parse.LogTemplateBuilder;
 import java.time.Instant;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
@@ -19,9 +20,12 @@ public class LogIngestService {
   private static final long MAX_FUTURE_MINUTES = 5;
 
   private final LogEventRepository logEventRepository;
+  private final LogTemplateBuilder logTemplateBuilder;
 
-  public LogIngestService(LogEventRepository logEventRepository) {
+  public LogIngestService(
+      LogEventRepository logEventRepository, LogTemplateBuilder logTemplateBuilder) {
     this.logEventRepository = logEventRepository;
+    this.logTemplateBuilder = logTemplateBuilder;
   }
 
   /** Validates and persists all events in the batch, returning the accepted count. */
@@ -55,6 +59,7 @@ public class LogIngestService {
       throw new IllegalArgumentException(
           "timestamp must not be more than 5 minutes in the future");
     }
+    String templateHash = logTemplateBuilder.fingerprint(entry.service(), entry.message());
     return new LogEvent(
         UUID.randomUUID(),
         receivedAt,
@@ -62,7 +67,7 @@ public class LogIngestService {
         entry.service(),
         entry.level().name(),
         entry.message(),
-        null,
+        templateHash,
         entry.httpStatus(),
         entry.durationMs(),
         entry.traceId(),
