@@ -24,14 +24,28 @@ Modern services emit high volumes of logs, making it slow to separate real incid
 
 ## System Architecture
 
-```mermaid
-flowchart LR
-    DS["Demo Shop (:8081)"] -->|"POST /api/v1/logs (X-API-Key)"| API["TraceBack API (:8080)"]
-    API <-->|"Flyway + JPA"| DB[("PostgreSQL 16 (:5433)")]
-    API -->|"POST /investigate (X-AI-Service-Token)"| AI["AI Service (:8000)"]
-    AI -->|"GET /internal/v1/.../evidence (X-Internal-Token)"| API
-    AI -->|"Single-shot diagnosis"| LLM["Gemini API"]
-    UI["React Dashboard + Nginx (:3000)"] -->|"/api/* (HTTP Basic)"| API
+```text
++--------------------+   POST /api/v1/logs (X-API-Key)   +---------------------+
+|  Demo Shop (:8081) | ---------------------------------> | TraceBack API       |
++--------------------+                                    | (:8080)             |
+                                                          |                     |
++--------------------+   /api/* (HTTP Basic via Nginx)    | - Ingestion & Parse |
+| Dashboard (:3000)  | ---------------------------------> | - Metrics & Detect  |
++--------------------+                                    | - Incidents API     |
+                                                          +----------+----------+
+                                                                     |
+                         +-------------------------------------------+
+                         |                                           |
+                         v                                           v
+               +-------------------+             POST /investigate   +-------------------+
+               | PostgreSQL 16     |             (X-AI-Service-Token)| AI Service (:8000)|
+               | (:5433)           | <------------------------------ |                   |
+               +-------------------+   GET /internal/v1/.../evidence +---------+---------+
+                                       (X-Internal-Token)                      |
+                                                                               v
+                                                                     +-------------------+
+                                                                     | Gemini API        |
+                                                                     +-------------------+
 ```
 
 Demo Shop ships batched logs to TraceBack API, which persists events, aggregates minute metrics, and runs deterministic detection against PostgreSQL. The React Dashboard reads incidents through Nginx, and manual investigation requests flow from TraceBack API to the Python AI service, which fetches redacted evidence back from the internal Java API before querying Gemini.
@@ -109,8 +123,3 @@ cd web\dashboard; npm test; npm run build
 - Dashboard routes use HTTP Basic auth over Nginx reverse proxy; credentials stay in React memory only and internal tokens never reach the browser.
 - Log messages are redacted for bearer tokens, basic auth, URL credentials, and provider API keys before reaching Gemini, and LLM output is treated as untrusted data validated against a strict Pydantic schema.
 - All runtime containers run as non-root users, and `.env` is excluded from Git.
-
-## Current Status / Future Scope
-
-- **Working & Tested:** Full Docker Compose stack, Demo Shop log shipping, PostgreSQL migrations (V1–V5), automated test suites across all 4 services, and local incident opening/dashboard display verified using a temporary `minHistoryMinutes=3` test override (subsequently restored to `30`).
-- **Pending Verification & Future Work:** Live Gemini investigation end-to-end verification once `GEMINI_API_KEY` is supplied, full 30-minute default baseline run, public log-explorer endpoint, and incident feedback persistence.
